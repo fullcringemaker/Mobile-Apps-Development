@@ -19,14 +19,14 @@ const fortunes = [
 const simulationDraws = 100000000;
 const printDelay = Duration(seconds: 1);
 const jamMessage = 'Закончилась бумага';
-final _random = Random();
+final fortuneRandom = Random();
 
 Future<String> printFortune({required bool jammed}) {
     return Future.delayed(printDelay, () {
         if (jammed) {
             throw StateError(jamMessage);
         }
-        return fortunes[_random.nextInt(fortunes.length)];
+        return fortunes[fortuneRandom.nextInt(fortunes.length)];
     });
 }
 
@@ -43,7 +43,7 @@ Future<List<int>> countInIsolate(int draws, void Function() onStarted) async {
     final replies = ReceivePort();
     try {
         await Isolate.spawn(
-            _countAndExit,
+            countAndExit,
             (replies.sendPort, draws),
             onExit: replies.sendPort,
         );
@@ -54,7 +54,7 @@ Future<List<int>> countInIsolate(int draws, void Function() onStarted) async {
     }
 }
 
-void _countAndExit((SendPort, int) request) {
+void countAndExit((SendPort, int) request) {
     final (reply, draws) = request;
     Isolate.exit(reply, countFortunes(draws));
 }
@@ -86,123 +86,120 @@ class FortuneScreen extends StatefulWidget {
     const FortuneScreen({super.key});
 
     @override
-    State<FortuneScreen> createState() => _FortuneScreenState();
+    State<FortuneScreen> createState() => FortuneScreenState();
 }
 
-class _FortuneScreenState extends State<FortuneScreen> {
-    final _ticks = ValueNotifier(0);
-    final _journal = <String>[];
-    late final Timer _ticker;
-    var _jammed = false;
-    var _useAwait = true;
-    var _printing = false;
-    var _checking = false;
-    var _mode = CheckMode.direct;
-    var _ticket = '';
-    String? _checkStatus;
-    List<int>? _counts;
+class FortuneScreenState extends State<FortuneScreen> {
+    final ticks = ValueNotifier(0);
+    final journal = <String>[];
+    late final Timer ticker;
+    var jammed = false;
+    var useAwait = true;
+    var printing = false;
+    var checking = false;
+    var selectedMode = CheckMode.direct;
+    var ticket = '';
+    String? checkStatus;
+    List<int>? fortuneCounts;
 
     @override
     void initState() {
         super.initState();
-        _ticker = Timer.periodic(const Duration(milliseconds: 200), (_) {
-            _ticks.value++;
+        ticker = Timer.periodic(const Duration(milliseconds: 200), (_) {
+            ticks.value++;
         });
     }
 
     @override
     void dispose() {
-        _ticker.cancel();
-        _ticks.dispose();
+        ticker.cancel();
+        ticks.dispose();
         super.dispose();
     }
 
-    void _log(String message) {
+    void addLog(String message) {
         if (!mounted) {
             return;
         }
         setState(() {
-            _journal.add(message);
-            if (_journal.length > 18) {
-                _journal.removeAt(0);
+            journal.add(message);
+            if (journal.length > 18) {
+                journal.removeAt(0);
             }
         });
     }
 
-    void _requestPrint() {
-        if (_printing) {
+    void requestPrint() {
+        if (printing) {
             return;
         }
-        final jammed = _jammed;
-        final useAwait = _useAwait;
         setState(() {
-            _printing = true;
-            _ticket = 'Получаю предсказание';
+            printing = true;
+            ticket = 'Получаю предсказание';
         });
         if (useAwait) {
-            unawaited(_printWithAwait(jammed));
+            printWithAwait(jammed);
         } else {
-            unawaited(
-                printFortune(jammed: jammed)
-                        .then<void>(_acceptTicket)
-                        .catchError(_rejectTicket)
-                        .whenComplete(() => _finishPrint('whenComplete')),
-            );
+            printFortune(jammed: jammed)
+                .then<void>(acceptTicket)
+                .catchError(rejectTicket)
+                .whenComplete(
+                    () => finishPrint('whenComplete: автомат снова готов'),
+                );
         }
-        _log('Запущена печать');
+        addLog('Запущена печать');
     }
 
-    Future<void> _printWithAwait(bool jammed) async {
+    Future<void> printWithAwait(bool jammed) async {
         try {
-            _acceptTicket(await printFortune(jammed: jammed));
+            acceptTicket(await printFortune(jammed: jammed));
         } catch (error) {
-            _rejectTicket(error);
-        } finally {
-            _finishPrint('finally');
+            rejectTicket(error);
         }
+        finishPrint('Автомат снова готов');
     }
 
-    void _acceptTicket(String fortune) {
+    void acceptTicket(String fortune) {
         if (!mounted) {
             return;
         }
-        setState(() => _ticket = fortune);
-        _log('Предсказание получено');
+        setState(() => ticket = fortune);
+        addLog('Предсказание получено');
     }
 
-    void _rejectTicket(Object error) {
+    void rejectTicket(Object error) {
         if (!mounted) {
             return;
         }
         final message = error is StateError ? error.message : '$error';
-        setState(() => _ticket = message);
-        _log('Ошибка печати перехвачена');
+        setState(() => ticket = message);
+        addLog('Ошибка печати перехвачена');
     }
 
-    void _finishPrint(String handler) {
+    void finishPrint(String message) {
         if (!mounted) {
             return;
         }
-        setState(() => _printing = false);
-        _log('$handler: автомат снова готов');
+        setState(() => printing = false);
+        addLog(message);
     }
 
-    Future<void> _runCheck() async {
-        if (_checking) {
+    Future<void> runCheck() async {
+        if (checking) {
             return;
         }
-        final mode = _mode;
+        final mode = selectedMode;
         setState(() {
-            _checking = true;
-            _counts = null;
-            _checkStatus = null;
+            checking = true;
+            fortuneCounts = null;
+            checkStatus = null;
         });
-        _log('Проверка:');
+        addLog('Проверка:');
         await WidgetsBinding.instance.endOfFrame;
         if (!mounted) {
             return;
         }
-        final startTick = _ticks.value;
+        final startTick = ticks.value;
         try {
             final counts = switch (mode) {
                 CheckMode.direct => countFortunes(simulationDraws),
@@ -211,25 +208,25 @@ class _FortuneScreenState extends State<FortuneScreen> {
                 ),
                 CheckMode.isolate => await countInIsolate(
                     simulationDraws,
-                    () => _log('Isolate.spawn: изолят запущен'),
+                    () => addLog('Isolate.spawn: изолят запущен'),
                 ),
             };
             if (!mounted) {
                 return;
             }
-            final ticks = _ticks.value - startTick;
+            final ticksDuringCheck = ticks.value - startTick;
             setState(() {
-                _counts = counts;
-                _checkStatus = 'Тиков во время проверки: $ticks';
+                fortuneCounts = counts;
+                checkStatus = 'Тиков во время проверки: $ticksDuringCheck';
             });
-            _log(
+            addLog(
                 mode == CheckMode.isolate
                         ? 'ReceivePort: получено количество'
                         : 'Проверка завершена в основном изоляте',
             );
         } finally {
             if (mounted) {
-                setState(() => _checking = false);
+                setState(() => checking = false);
             }
         }
     }
@@ -250,11 +247,11 @@ class _FortuneScreenState extends State<FortuneScreen> {
                                         crossAxisAlignment: CrossAxisAlignment.stretch,
                                         spacing: 16,
                                         children: [
-                                            _buildPrinter(context),
-                                            _buildCheck(context),
+                                            buildPrinter(context),
+                                            buildCheck(context),
                                         ],
                                     );
-                                    final journal = _buildJournal(context);
+                                    final journal = buildJournal(context);
                                     if (constraints.maxWidth >= 800) {
                                         return Row(
                                             crossAxisAlignment: CrossAxisAlignment.start,
@@ -279,12 +276,12 @@ class _FortuneScreenState extends State<FortuneScreen> {
         );
     }
 
-    Widget _buildPrinter(BuildContext context) {
-        return _section(context, 'Предсказание', [
-            _output(
+    Widget buildPrinter(BuildContext context) {
+        return section(context, 'Предсказание', [
+            output(
                 ConstrainedBox(
                     constraints: const BoxConstraints(minHeight: 20),
-                    child: Text(_ticket),
+                    child: Text(ticket),
                 ),
             ),
             SegmentedButton<bool>(
@@ -293,10 +290,10 @@ class _FortuneScreenState extends State<FortuneScreen> {
                     ButtonSegment(value: true, label: Text('async/await')),
                     ButtonSegment(value: false, label: Text('Future API')),
                 ],
-                selected: {_useAwait},
-                onSelectionChanged: _printing
+                selected: {useAwait},
+                onSelectionChanged: printing
                         ? null
-                        : (selection) => setState(() => _useAwait = selection.single),
+                        : (selection) => setState(() => useAwait = selection.single),
             ),
             MergeSemantics(
                 child: Row(
@@ -305,44 +302,44 @@ class _FortuneScreenState extends State<FortuneScreen> {
                         Theme(
                             data: ThemeData.light(useMaterial3: false),
                             child: Switch(
-                                value: _jammed,
+                                value: jammed,
                                 activeThumbColor: Colors.blue,
                                 activeTrackColor: Colors.blue.shade200,
                                 inactiveThumbColor: Colors.grey,
                                 inactiveTrackColor: Colors.grey.shade300,
                                 overlayColor: const WidgetStatePropertyAll(Colors.transparent),
-                                onChanged: _printing
+                                onChanged: printing
                                         ? null
-                                        : (value) => setState(() => _jammed = value),
+                                        : (value) => setState(() => jammed = value),
                             ),
                         ),
                     ],
                 ),
             ),
             FilledButton(
-                onPressed: _printing ? null : _requestPrint,
-                child: Text(_printing ? 'Получаю' : 'Получить предсказание'),
+                onPressed: printing ? null : requestPrint,
+                child: Text(printing ? 'Получаю' : 'Получить предсказание'),
             ),
         ]);
     }
 
-    Widget _buildCheck(BuildContext context) {
-        final counts = _counts;
-        final status = _checking ? 'Идет проверка' : _checkStatus;
-        return _section(context, 'Проверка автомата', [
+    Widget buildCheck(BuildContext context) {
+        final counts = fortuneCounts;
+        final status = checking ? 'Идет проверка' : checkStatus;
+        return section(context, 'Проверка автомата', [
             ValueListenableBuilder<int>(
-                valueListenable: _ticks,
+                valueListenable: ticks,
                 builder: (context, ticks, child) => Text('Таймер: $ticks'),
             ),
             DropdownButtonFormField<CheckMode>(
                 isExpanded: true,
-                initialValue: _mode,
+                initialValue: selectedMode,
                 decoration: const InputDecoration(border: OutlineInputBorder()),
-                onChanged: _checking
+                onChanged: checking
                         ? null
                         : (mode) {
                                 if (mode != null) {
-                                    setState(() => _mode = mode);
+                                    setState(() => selectedMode = mode);
                                 }
                             },
                 items: [
@@ -354,11 +351,11 @@ class _FortuneScreenState extends State<FortuneScreen> {
                 ],
             ),
             FilledButton(
-                onPressed: _checking ? null : _runCheck,
-                child: Text(_checking ? 'Проверяю' : 'Запустить проверку'),
+                onPressed: checking ? null : runCheck,
+                child: Text(checking ? 'Проверяю' : 'Запустить проверку'),
             ),
             if (status != null)
-                _output(
+                output(
                     Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         spacing: 8,
@@ -377,10 +374,10 @@ class _FortuneScreenState extends State<FortuneScreen> {
         ]);
     }
 
-    Widget _buildJournal(BuildContext context) {
+    Widget buildJournal(BuildContext context) {
         const journalHeight = 180.0;
-        return _section(context, 'Журнал событий', [
-            _output(
+        return section(context, 'Журнал событий', [
+            output(
                 SizedBox(
                     height: journalHeight,
                     child: SingleChildScrollView(
@@ -389,7 +386,7 @@ class _FortuneScreenState extends State<FortuneScreen> {
                             constraints: const BoxConstraints(minHeight: journalHeight),
                             child: Align(
                                 alignment: Alignment.topLeft,
-                                child: SelectableText(_journal.join('\n')),
+                                child: SelectableText(journal.join('\n')),
                             ),
                         ),
                     ),
@@ -398,7 +395,7 @@ class _FortuneScreenState extends State<FortuneScreen> {
         ]);
     }
 
-    Widget _section(BuildContext context, String title, List<Widget> children) {
+    Widget section(BuildContext context, String title, List<Widget> children) {
         return Card.outlined(
             margin: EdgeInsets.zero,
             child: Padding(
@@ -415,7 +412,7 @@ class _FortuneScreenState extends State<FortuneScreen> {
         );
     }
 
-    Widget _output(Widget content) {
+    Widget output(Widget content) {
         return InputDecorator(
             decoration: const InputDecoration(border: OutlineInputBorder()),
             child: content,
