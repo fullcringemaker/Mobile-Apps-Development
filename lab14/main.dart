@@ -11,8 +11,8 @@ void main() {
 const fortunes = [
     'Сегодня твой код запустится с первого раза',
     'Точка с запятой уже знает, где ты ее потерял',
-    'Следующий баг окажется опечаткой. Возможно',
-    'Ошибка исчезнет в тот момент, когда ты позовешь преподавателя',
+    'Следующий баг окажется опечаткой',
+    'Ошибка исчезнет в нужный момент',
     'Нужный пример в документации окажется самым первым',
 ];
 
@@ -90,7 +90,7 @@ class FortuneScreen extends StatefulWidget {
 }
 
 class FortuneScreenState extends State<FortuneScreen> {
-    final ticks = ValueNotifier(0);
+    int ticks = 0;
     final journal = <String>[];
     late final Timer ticker;
     var jammed = false;
@@ -106,14 +106,13 @@ class FortuneScreenState extends State<FortuneScreen> {
     void initState() {
         super.initState();
         ticker = Timer.periodic(const Duration(milliseconds: 200), (_) {
-            ticks.value++;
+            setState(() => ticks++);
         });
     }
 
     @override
     void dispose() {
         ticker.cancel();
-        ticks.dispose();
         super.dispose();
     }
 
@@ -171,8 +170,7 @@ class FortuneScreenState extends State<FortuneScreen> {
         if (!mounted) {
             return;
         }
-        final message = error is StateError ? error.message : '$error';
-        setState(() => ticket = message);
+        setState(() => ticket = jamMessage);
         addLog('Ошибка печати перехвачена');
     }
 
@@ -199,7 +197,7 @@ class FortuneScreenState extends State<FortuneScreen> {
         if (!mounted) {
             return;
         }
-        final startTick = ticks.value;
+        final startTick = ticks;
         try {
             final counts = switch (mode) {
                 CheckMode.direct => countFortunes(simulationDraws),
@@ -214,7 +212,7 @@ class FortuneScreenState extends State<FortuneScreen> {
             if (!mounted) {
                 return;
             }
-            final ticksDuringCheck = ticks.value - startTick;
+            final ticksDuringCheck = ticks - startTick;
             setState(() {
                 fortuneCounts = counts;
                 checkStatus = 'Тиков во время проверки: $ticksDuringCheck';
@@ -327,10 +325,7 @@ class FortuneScreenState extends State<FortuneScreen> {
         final counts = fortuneCounts;
         final status = checking ? 'Идет проверка' : checkStatus;
         return section(context, 'Проверка автомата', [
-            ValueListenableBuilder<int>(
-                valueListenable: ticks,
-                builder: (context, ticks, child) => Text('Таймер: $ticks'),
-            ),
+            Text('Таймер: $ticks'),
             DropdownButtonFormField<CheckMode>(
                 isExpanded: true,
                 initialValue: selectedMode,
